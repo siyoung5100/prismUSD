@@ -1,0 +1,13 @@
+#usda 1.0
+(
+    subLayers = [@./base.usda@]
+)
+
+over "World" {
+    over "Ball" {
+        color3f displayColor = (1, 0, 0)
+    }
+    over "Ghost" {
+        double radius = 2.0
+    }
+}

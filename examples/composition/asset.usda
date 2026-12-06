@@ -1,0 +1,10 @@
+#usda 1.0
+
+def Xform "Car" {
+    double priority = 30
+    rel wheel = </Car/Wheel>
+    def Sphere "Wheel" {
+        double radius = 0.5
+        color3f[] primvars:displayColor = [(0, 0, 1)]
+    }
+}

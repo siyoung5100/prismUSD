@@ -1,0 +1,9 @@
+#usda 1.0
+
+def Xform "World" {
+    def Xform "Car1" {
+        double priority = 10
+        double layerOnly = 10
+        string note = "from sublayer"
+    }
+}

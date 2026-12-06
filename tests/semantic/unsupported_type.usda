@@ -1,0 +1,2 @@
+#usda 1.0
+def Xform "A" { matrix4d transform = (1,2,3,4) }

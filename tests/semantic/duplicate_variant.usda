@@ -1,0 +1,2 @@
+#usda 1.0
+def Sphere "A" { variantSet "size" = { "small" {} "small" {} } }

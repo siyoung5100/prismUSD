@@ -1,0 +1,58 @@
+// PrismUSD의 USDA 부분집합 (EBNF). '_' 토큰은 파스 트리에서 생략한다.
+start: HEADER layer_meta? prim*
+layer_meta: _LPAR _SUBLAYERS _EQ asset_list _RPAR
+asset_list: _LBRACK [ASSET_PATH (_COMMA ASSET_PATH)* _COMMA?] _RBRACK
+
+prim: _DEF NAME STRING prim_meta? _LBRACE item* _RBRACE -> definition
+    | _OVER STRING prim_meta? _LBRACE item* _RBRACE     -> override
+?item: prim | attribute | relationship | variant_set
+attribute: attr_type NAME _EQ value
+attr_type: NAME array_suffix?
+array_suffix: _LBRACK _RBRACK
+relationship: _REL NAME _EQ PRIM_PATH
+
+prim_meta: _LPAR meta_entry* _RPAR
+?meta_entry: reference | variant_names | selections
+reference: _PREPEND? _REFERENCES _EQ ASSET_PATH PRIM_PATH
+variant_names: _PREPEND? _VARIANTSETS _EQ (STRING | string_list)
+string_list: _LBRACK [STRING (_COMMA STRING)* _COMMA?] _RBRACK
+selections: _VARIANTS _EQ _LBRACE selection* _RBRACE
+selection: NAME NAME _EQ STRING
+variant_set: _VARIANTSET STRING _EQ _LBRACE variant+ _RBRACE
+variant: STRING _LBRACE variant_item* _RBRACE
+?variant_item: attribute | relationship | prim
+
+?value: scalar | vector | array
+?scalar: NUMBER -> number
+       | STRING -> string
+       | BOOL   -> boolean
+vector: _LPAR [scalar (_COMMA scalar)* _COMMA?] _RPAR
+array: _LBRACK [array_item (_COMMA array_item)* _COMMA?] _RBRACK
+?array_item: scalar | vector
+
+HEADER.10: /#usda[ \t]+1\.0(?![\w.])/
+_DEF.3: /def(?![\w:])/
+_OVER.3: /over(?![\w:])/
+_REL.3: /rel(?![\w:])/
+_SUBLAYERS.3: /subLayers(?![\w:])/
+_REFERENCES.3: /references(?![\w:])/
+_VARIANTSETS.3: /variantSets(?![\w:])/
+_VARIANTSET.3: /variantSet(?![\w:])/
+_VARIANTS.3: /variants(?![\w:])/
+_PREPEND.3: /prepend(?![\w:])/
+BOOL.3: /(?:true|false)(?![\w:])/
+NAME: /[A-Za-z_][A-Za-z0-9_]*(?::[A-Za-z_][A-Za-z0-9_]*)*/
+STRING: /"(?:[^"\\\x00-\x1f]|\\(?:["\\\/bfnrt]|u[0-9a-fA-F]{4}))*"/
+NUMBER: /[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?/
+ASSET_PATH: /@[^@\x00-\x1f]+@/
+PRIM_PATH: /<\/[A-Za-z_][A-Za-z0-9_]*(?:\/[A-Za-z_][A-Za-z0-9_]*)*>/
+_LPAR: "("
+_RPAR: ")"
+_LBRACE: "{"
+_RBRACE: "}"
+_LBRACK: "["
+_RBRACK: "]"
+_EQ: "="
+_COMMA: ","
+%ignore /[ \t\r\n]+/
+%ignore /#(?!usda\b)[^\r\n]*/

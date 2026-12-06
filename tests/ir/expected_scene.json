@@ -1,0 +1,4 @@
+{
+  "/World": {"type": "Xform", "attributes": {}, "relationships": {}},
+  "/World/Ball": {"type": "Sphere", "attributes": {"displayColor": {"type": "color3f", "value": [1, 0, 0]}, "radius": {"type": "double", "value": 1.0}}, "relationships": {}}
+}

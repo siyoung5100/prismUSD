@@ -1,0 +1,7 @@
+#usda 1.0
+
+over "World" {
+    over "Car1" {
+        double layerOnly = 20
+    }
+}

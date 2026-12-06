@@ -1,0 +1,14 @@
+#usda 1.0
+def Xform "World" {
+    double broken =
+    double good = 1
+    double other = ]
+    rel goodTarget = </World>
+    def Sphere "Ball" {
+        double radius =
+    }
+    def Sphere "Good" { double radius = 2 }
+}
+def Xform "Next" {
+    double bad = }
+def Xform "Last" {}
