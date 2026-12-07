@@ -27,7 +27,7 @@ def run(phase, file):
         return f"OK: {len(layers)} layer(s), {len(stage)} defined prim(s)"
     if phase == "ir":
         return json.dumps(as_json_data(stage), indent=2, ensure_ascii=True, allow_nan=False)
-    return emit(stage)
+    return emit(stage, layers[file])
 
 
 def main():

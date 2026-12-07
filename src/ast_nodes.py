@@ -49,3 +49,4 @@ class Layer:
     file: Path
     sublayers: list[tuple[str, Location]]
     prims: list[Prim]
+    metadata: list[Metadata] = field(default_factory=list)

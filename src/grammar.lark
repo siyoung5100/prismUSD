@@ -1,9 +1,12 @@
 // PrismUSD의 USDA 부분집합 (EBNF). '_' 토큰은 파스 트리에서 생략한다.
 start: HEADER layer_meta? prim*
-layer_meta: _LPAR _SUBLAYERS _EQ asset_list _RPAR
+layer_meta: _LPAR layer_meta_entry* _RPAR
+?layer_meta_entry: sublayers_entry | layer_kv_entry
+sublayers_entry: _SUBLAYERS _EQ asset_list
+layer_kv_entry: NAME _EQ value
 asset_list: _LBRACK [ASSET_PATH (_COMMA ASSET_PATH)* _COMMA?] _RBRACK
 
-prim: _DEF NAME STRING prim_meta? _LBRACE item* _RBRACE -> definition
+prim: _DEF NAME? STRING prim_meta? _LBRACE item* _RBRACE -> definition
     | _OVER STRING prim_meta? _LBRACE item* _RBRACE     -> override
 ?item: prim | attribute | relationship | variant_set
 attribute: attr_type NAME _EQ value
@@ -13,7 +16,9 @@ relationship: _REL NAME _EQ PRIM_PATH
 
 prim_meta: _LPAR meta_entry* _RPAR
 ?meta_entry: reference | variant_names | selections
-reference: _PREPEND? _REFERENCES _EQ ASSET_PATH PRIM_PATH
+reference: _PREPEND? _REFERENCES _EQ (ref_target | ref_list)
+ref_list: _LBRACK [ref_target (_COMMA ref_target)* _COMMA?] _RBRACK
+ref_target: ASSET_PATH PRIM_PATH?
 variant_names: _PREPEND? _VARIANTSETS _EQ (STRING | string_list)
 string_list: _LBRACK [STRING (_COMMA STRING)* _COMMA?] _RBRACK
 selections: _VARIANTS _EQ _LBRACE selection* _RBRACE
