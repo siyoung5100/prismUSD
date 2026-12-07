@@ -14,19 +14,27 @@ def format_value(value):
     return str(value)
 
 
-def emit(stage):
+def emit(stage, root_layer=None):
     """절대 경로에서 부모-자식 관계를 복원하여 def 트리를 출력한다."""
     children = {}
     for path in sorted(stage):
         parent = path.rsplit("/", 1)[0]
         children.setdefault(parent, []).append(path)
-    lines = ["#usda 1.0", ""]
+    lines = ["#usda 1.0"]
+    meta_entries = [m for m in root_layer.metadata if m.kind != "subLayers"] if root_layer else []
+    if meta_entries:
+        lines.append("(")
+        for entry in meta_entries:
+            lines.append(f"    {entry.kind} = {format_value(entry.value)}")
+        lines.append(")")
+    lines.append("")
 
     def write(path, depth):
         node = stage[path]
         name = path.rsplit("/", 1)[-1]
         indent = "    " * depth
-        lines.append(f'{indent}def {node.type_name} "{name}" {{')
+        header = f'def {node.type_name} "{name}"' if node.type_name else f'def "{name}"'
+        lines.append(f"{indent}{header} {{")
         for prop in sorted(node.properties.values(), key=lambda p: p.name):
             value = f"<{prop.value}>" if prop.type_name == "rel" else format_value(prop.value)
             lines.append(f"{indent}    {prop.type_name} {prop.name} = {value}")

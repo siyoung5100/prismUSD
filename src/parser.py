@@ -17,11 +17,18 @@ class ASTBuilder(Transformer):
 
     def start(self, meta, children):
         items = children[1:]  # HEADER는 문법에서 이미 확인했다.
-        sublayers = items.pop(0) if items and isinstance(items[0], list) else []
-        return Layer(self.file, sublayers, items)
+        layer_metadata = items.pop(0) if items and isinstance(items[0], list) else []
+        sublayers = next((m.value for m in layer_metadata if m.kind == "subLayers"), [])
+        return Layer(self.file, sublayers, items, layer_metadata)
 
     def layer_meta(self, meta, children):
-        return children[0]
+        return children
+
+    def sublayers_entry(self, meta, children):
+        return Metadata("subLayers", children[0], self.loc(meta))
+
+    def layer_kv_entry(self, meta, children):
+        return Metadata(str(children[0]), children[1], self.loc(meta))
 
     def asset_list(self, meta, children):
         return [(str(t)[1:-1], Location(self.file, t.line, t.column)) for t in children]
@@ -30,9 +37,14 @@ class ASTBuilder(Transformer):
         return children
 
     def definition(self, meta, children):
-        type_name, name, *items = children
+        if getattr(children[0], "type", None) == "NAME":
+            type_name = str(children[0])
+            name, *items = children[1:]
+        else:
+            type_name = None
+            name, *items = children
         metadata = items.pop(0) if items and isinstance(items[0], list) else []
-        return Prim("def", str(type_name), json.loads(name), self.loc(meta), metadata, items)
+        return Prim("def", type_name, json.loads(name), self.loc(meta), metadata, items)
 
     def override(self, meta, children):
         name, *items = children
@@ -53,9 +65,17 @@ class ASTBuilder(Transformer):
         name, path = children
         return Property("rel", str(name), str(path)[1:-1], self.loc(meta))
 
+    def ref_target(self, meta, children):
+        asset = children[0]
+        path = str(children[1])[1:-1] if len(children) == 2 else None
+        return (str(asset)[1:-1], path, Location(self.file, asset.line, asset.column))
+
+    def ref_list(self, meta, children):
+        return list(children)
+
     def reference(self, meta, children):
-        asset, path = children
-        return Metadata("reference", (str(asset)[1:-1], str(path)[1:-1]), self.loc(meta))
+        targets = children[0] if isinstance(children[0], list) else [children[0]]
+        return Metadata("reference", targets, self.loc(meta))
 
     def string_list(self, meta, children):
         return [json.loads(s) for s in children]
@@ -173,6 +193,9 @@ def format_ast(layer):
     lines = [f"Layer({layer.file.name})"]
     for asset, _ in layer.sublayers:
         lines.append(f"  SubLayer({asset})")
+    for meta in layer.metadata:
+        if meta.kind != "subLayers":
+            lines.append(f"  LayerMeta({meta.kind}, {meta.value!r})")
 
     def visit(items, depth):
         prefix = "  " * depth
@@ -180,7 +203,12 @@ def format_ast(layer):
             if isinstance(item, Prim):
                 lines.append(f"{prefix}PrimSpec({item.specifier}, {item.type_name or '-'}, {item.name})")
                 for meta in item.metadata:
-                    value = [(t, n, v) for t, n, v, _ in meta.value] if meta.kind == "variants" else meta.value
+                    if meta.kind == "variants":
+                        value = [(t, n, v) for t, n, v, _ in meta.value]
+                    elif meta.kind == "reference":
+                        value = [(a, p) for a, p, _ in meta.value]
+                    else:
+                        value = meta.value
                     lines.append(f"{prefix}  {meta.kind}: {value}")
                 visit(item.items, depth + 1)
             elif isinstance(item, VariantSet):

@@ -328,6 +328,173 @@ class CompilerTests(unittest.TestCase):
         self.assertEqual(remap("/Car/Wheel", "/Car", "/World/A"), "/World/A/Wheel")
         self.assertEqual(remap("/Carpet/Wheel", "/Car", "/World/A"), "/Carpet/Wheel")
 
+    def test_cross_opinion_type_conflict(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "base.usda").write_text('#usda 1.0\ndef Xform "W" {\n double radius = 1.0\n rel target = </W>\n}', encoding="utf-8")
+            scene = root / "scene.usda"
+            # 속성 타입 충돌(double vs string) -> SEM002
+            scene.write_text('#usda 1.0\n(subLayers = [@./base.usda@])\nover "W" { string radius = "big" }', encoding="utf-8")
+            self.bad("sema", scene, "SEM002")
+            # rel vs Attribute 충돌 -> SEM002
+            scene.write_text('#usda 1.0\n(subLayers = [@./base.usda@])\nover "W" { int target = 42 }', encoding="utf-8")
+            self.bad("sema", scene, "SEM002")
+            # 동일 Prim 내 Variant vs Local 타입 충돌 -> SEM002
+            scene.write_text('#usda 1.0\ndef Sphere "S" (variants = { string v = "a" }) {\n variantSet "v" = { "a" { double r = 1.0 } }\n int r = 2\n}', encoding="utf-8")
+            self.bad("sema", scene, "SEM002")
+            # Prim type_name 재정의(def Cube가 def Sphere 덮어씀)는 허용
+            (root / "base.usda").write_text('#usda 1.0\ndef Sphere "W" { double r = 1.0 }', encoding="utf-8")
+            scene.write_text('#usda 1.0\n(subLayers = [@./base.usda@])\ndef Cube "W" { double s = 2.0 }', encoding="utf-8")
+            stage = json.loads(self.good("ir", scene))
+            self.assertEqual(stage["/W"]["type"], "Cube")
+
+    def test_cross_layer_and_reference_variant_selection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "asset.usda").write_text(
+                '#usda 1.0\ndef Cube "Crate" (\n variants = { string size = "small" }\n) {\n'
+                ' variantSet "size" = {\n  "small" { double val = 1.0\n double onlySmall = 9.0 }\n'
+                '  "large" { double val = 3.0 }\n }\n}',
+                encoding="utf-8",
+            )
+            scene = root / "scene.usda"
+            # SubLayer의 Variant를 상위 over에서 선택
+            scene.write_text(
+                '#usda 1.0\n(subLayers = [@./asset.usda@])\n'
+                'over "Crate" (variants = { string size = "large" }) {}',
+                encoding="utf-8",
+            )
+            stage = json.loads(self.good("ir", scene))
+            self.assertEqual(stage["/Crate"]["attributes"]["val"]["value"], 3.0)
+            self.assertNotIn("onlySmall", stage["/Crate"]["attributes"])
+
+            # Reference 대상의 Variant를 호출자에서 선택(기존 선택 덮어쓰기)
+            scene.write_text(
+                '#usda 1.0\ndef Cube "MyCrate" (\n references = @./asset.usda@</Crate>\n variants = { string size = "large" }\n) {}',
+                encoding="utf-8",
+            )
+            stage = json.loads(self.good("ir", scene))
+            self.assertEqual(stage["/MyCrate"]["attributes"]["val"]["value"], 3.0)
+            self.assertNotIn("onlySmall", stage["/MyCrate"]["attributes"])
+
+            # SubLayer(strong) -> SubLayer(weak) 전이적 Variant 선택 오버라이드
+            (root / "strong.usda").write_text('#usda 1.0\nover "Crate" (variants = { string size = "large" }) {}', encoding="utf-8")
+            scene.write_text('#usda 1.0\n(subLayers = [@./strong.usda@, @./asset.usda@])', encoding="utf-8")
+            stage = json.loads(self.good("ir", scene))
+            self.assertEqual(stage["/Crate"]["attributes"]["val"]["value"], 3.0)
+
+            # 존재하지 않는 VariantSet / Choice 검사
+            scene.write_text('#usda 1.0\n(subLayers = [@./asset.usda@])\nover "Crate" (variants = { string nope = "x" }) {}', encoding="utf-8")
+            self.bad("sema", scene, "SEM008")
+            scene.write_text('#usda 1.0\n(subLayers = [@./asset.usda@])\nover "Crate" (variants = { string size = "huge" }) {}', encoding="utf-8")
+            self.bad("sema", scene, "SEM009")
+
+    def test_variantsets_metadata_ordering(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            scene = root / "scene.usda"
+            scene.write_text(
+                '#usda 1.0\ndef Xform "W" (\n'
+                ' prepend variantSets = ["style", "size"]\n'
+                ' variants = { string size = "large"\n string style = "sport" }\n) {\n'
+                ' variantSet "size" = { "large" { double p = 10 } }\n'
+                ' variantSet "style" = { "sport" { double p = 20 } }\n}',
+                encoding="utf-8",
+            )
+            stage = json.loads(self.good("ir", scene))
+            self.assertEqual(stage["/W"]["attributes"]["p"]["value"], 20)
+
+    def test_standard_layer_metadata_multi_ref_and_untyped_def(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.usda").write_text(
+                '#usda 1.0\n(\n defaultPrim = "Root"\n upAxis = "Y"\n)\n'
+                'def "Root" {\n double x = 1.0\n double aOnly = 10.0\n}',
+                encoding="utf-8",
+            )
+            (root / "b.usda").write_text(
+                '#usda 1.0\ndef Xform "B" {\n double x = 2.0\n double bOnly = 20.0\n}',
+                encoding="utf-8",
+            )
+            scene = root / "scene.usda"
+            scene.write_text(
+                '#usda 1.0\n(\n defaultPrim = "World"\n upAxis = "Z"\n metersPerUnit = 1.0\n doc = "demo"\n)\n'
+                'def "World" (\n references = [@./a.usda@, @./b.usda@</B>]\n) {}\n'
+                'def "Plain" {\n int flag = 1\n}',
+                encoding="utf-8",
+            )
+            stage = json.loads(self.good("ir", scene))
+            # untyped def는 기존 약한 의견(b.usda의 Xform)의 타입을 지우지 않는다.
+            self.assertEqual(stage["/World"]["type"], "Xform")
+            # 타입 의견이 전혀 없는 untyped def는 type=None으로 유지되며 prune되지 않는다.
+            self.assertIsNone(stage["/Plain"]["type"])
+            # 리스트 앞쪽(@./a.usda@)이 더 강함
+            self.assertEqual(stage["/World"]["attributes"]["x"]["value"], 1.0)
+            self.assertEqual(stage["/World"]["attributes"]["aOnly"]["value"], 10.0)
+            self.assertEqual(stage["/World"]["attributes"]["bOnly"]["value"], 20.0)
+
+            flattened = self.good("codegen", scene)
+            self.assertIn('defaultPrim = "World"', flattened)
+            self.assertIn('upAxis = "Z"', flattened)
+            self.assertIn('def "Plain" {', flattened)
+            flat_file = root / "flat.usda"
+            flat_file.write_text(flattened, encoding="utf-8")
+            self.assertEqual(json.loads(self.good("ir", flat_file)), stage)
+
+            # defaultPrim 없는 파일 경로 생략 참조 -> SEM006
+            scene.write_text('#usda 1.0\ndef "World" (references = @./b.usda@) {}', encoding="utf-8")
+            self.bad("sema", scene, "SEM006")
+            # 중복 레이어 메타데이터 -> SEM012
+            scene.write_text('#usda 1.0\n(\n upAxis = "Y"\n upAxis = "Z"\n)\ndef "World" {}', encoding="utf-8")
+            self.bad("sema", scene, "SEM012")
+            # 잘못된 defaultPrim 타입/이름 -> SEM002 / SEM011
+            scene.write_text('#usda 1.0\n(defaultPrim = 123)\ndef "World" {}', encoding="utf-8")
+            self.bad("sema", scene, "SEM002")
+            scene.write_text('#usda 1.0\n(defaultPrim = "bad-name")\ndef "World" {}', encoding="utf-8")
+            self.bad("sema", scene, "SEM011")
+
+    def test_prim_level_cycle_detection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 서로 다른 Prim을 상호 참조하는 경우 (비순환) -> 허용
+            a = root / "a.usda"
+            b = root / "b.usda"
+            a.write_text('#usda 1.0\ndef Xform "W" { double x = 1 }\ndef Xform "X" (references = @./b.usda@</Y>) {}', encoding="utf-8")
+            b.write_text('#usda 1.0\ndef Xform "Y" { double y = 2 }\ndef Xform "Z" (references = @./a.usda@</W>) {}', encoding="utf-8")
+            stage_a = json.loads(self.good("ir", a))
+            stage_b = json.loads(self.good("ir", b))
+            self.assertEqual(stage_a["/X"]["attributes"]["y"]["value"], 2)
+            self.assertEqual(stage_b["/Z"]["attributes"]["x"]["value"], 1)
+
+            # 같은 파일 내 비겹침 자기 참조 (B -> A) -> 허용
+            a.write_text('#usda 1.0\ndef Xform "A" { double x = 1 }\ndef Xform "B" (references = @./a.usda@</A>) {}', encoding="utf-8")
+            stage_self = json.loads(self.good("ir", a))
+            self.assertEqual(stage_self["/B"]["attributes"]["x"]["value"], 1)
+
+            # 혼합 subLayers + references 순환 -> SEM007
+            sub = root / "sub.usda"
+            sub.write_text('#usda 1.0\ndef Xform "A" (references = @./a.usda@</A>) {}', encoding="utf-8")
+            a.write_text('#usda 1.0\n(subLayers = [@./sub.usda@])\nover "A" {}', encoding="utf-8")
+            self.bad("sema", a, "SEM007")
+
+            # 조상-자손 경로 겹침 자기 참조 -> SEM007
+            a.write_text('#usda 1.0\ndef Xform "A" {\n def Xform "B" (references = @./a.usda@</A>) {}\n}', encoding="utf-8")
+            self.bad("sema", a, "SEM007")
+
+            # 직접 순환(a/X -> b/Y -> a/X) -> SEM007
+            a.write_text('#usda 1.0\ndef Xform "X" (references = @./b.usda@</Y>) {}', encoding="utf-8")
+            b.write_text('#usda 1.0\ndef Xform "Y" (references = @./a.usda@</X>) {}', encoding="utf-8")
+            self.bad("sema", a, "SEM007")
+
+            # 선택되지 않은 Variant 내부 순환 참조 -> SEM007
+            a.write_text(
+                '#usda 1.0\ndef Xform "X" {\n variantSet "v" = {\n  "unused" {\n'
+                '   def Xform "R" (references = @./b.usda@</Y>) {}\n  }\n }\n}',
+                encoding="utf-8",
+            )
+            b.write_text('#usda 1.0\ndef Xform "Y" (references = @./a.usda@</X>) {}', encoding="utf-8")
+            self.bad("sema", a, "SEM007")
+
     @unittest.skipIf(os.name == "nt", "run.sh requires bash; Python CLI is tested above")
     def test_official_run_sh(self):
         result = subprocess.run([str(ROOT / "run.sh"), "--phase", "ir", str(EXAMPLES / "scene.usda")],

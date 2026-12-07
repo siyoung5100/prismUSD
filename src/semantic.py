@@ -91,7 +91,7 @@ def check_prim(prim):
             check_items(choice.items)
         sets[item.name] = choices
 
-    # 선택은 같은 PrimSpec에 선언된 VariantSet을 대상으로 한다.
+    # 선택은 합성 단계(Composer)에서 하위 레이어·참조의 VariantSet까지 포함해 검사한다.
     metadata = {}
     for entry in prim.metadata:
         if entry.kind in metadata:
@@ -101,62 +101,86 @@ def check_prim(prim):
         entry = metadata["variantSets"]
         if len(set(entry.value)) != len(entry.value):
             raise CompileError("SEM012", entry.loc, "duplicate variant set name")
-        for name in entry.value:
-            if name not in sets:
-                raise CompileError("SEM008", entry.loc, f"unknown variant set '{name}'")
     if "variants" in metadata:
         used = set()
         for type_name, name, choice, loc in metadata["variants"].value:
-            if type_name != "string" or name not in sets:
+            if type_name != "string":
                 raise CompileError("SEM008", loc, f"invalid selection for variant set '{name}'")
             if name in used:
                 raise CompileError("SEM012", loc, f"duplicate selection for '{name}'")
             used.add(name)
-            if choice not in sets[name]:
-                raise CompileError("SEM009", loc, f"unknown variant '{choice}' in set '{name}'")
 
 
-def references(items):
+def check_layer(layer):
+    seen = set()
+    for entry in layer.metadata:
+        if entry.kind in seen:
+            raise CompileError("SEM012", entry.loc, f"duplicate layer metadata '{entry.kind}'")
+        seen.add(entry.kind)
+        if entry.kind == "defaultPrim":
+            if not isinstance(entry.value, str):
+                raise CompileError("SEM002", entry.loc, "defaultPrim must be a string")
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", entry.value):
+                raise CompileError("SEM011", entry.loc, f"invalid defaultPrim name '{entry.value}'")
+    check_items(layer.prims)
+
+
+def references(items, parent=""):
     """선택되지 않은 Variant도 문법과 의존성 검사의 대상이다."""
     for item in items:
         if isinstance(item, Prim):
+            path = parent + "/" + item.name
             for meta in item.metadata:
                 if meta.kind == "reference":
-                    yield meta
-            yield from references(item.items)
+                    for asset, target_path, target_loc in meta.value:
+                        yield path, asset, target_path, target_loc
+            yield from references(item.items, path)
         elif isinstance(item, VariantSet):
             for choice in item.choices:
-                yield from references(choice.items)
+                yield from references(choice.items, parent)
 
 
 def validate_layers(root):
-    """DFS로 의존 파일을 읽고 현재 방문 경로를 이용해 순환을 검출한다."""
-    layers, visiting = {}, set()
+    """의존 파일을 모두 로드·검사하고 subLayers 순환 의존성을 검출한다."""
+    layers = {}
 
-    def visit(file, loc):
-        if file in visiting:
-            raise CompileError("SEM007", loc, f"circular dependency involving '{file.name}'")
+    def load(file, loc):
         if file in layers:
             return
-        visiting.add(file)
         layer = parse(read_source(file, loc), file)
-        check_items(layer.prims)
-        for asset, asset_loc in layer.sublayers:
-            visit(asset_path(file, asset), asset_loc)
-        for meta in references(layer.prims):
-            visit(asset_path(file, meta.value[0]), meta.loc)
-        visiting.remove(file)
         layers[file] = layer
+        check_layer(layer)
+        for asset, asset_loc in layer.sublayers:
+            load(asset_path(file, asset), asset_loc)
+        for _, asset, _, ref_loc in references(layer.prims):
+            load(asset_path(file, asset), ref_loc)
 
-    visit(root, Location(root))
+    load(root, Location(root))
+
+    visiting, visited = set(), set()
+
+    def check_sublayer_cycle(file):
+        if file in visited:
+            return
+        visiting.add(file)
+        for asset, asset_loc in layers[file].sublayers:
+            target = asset_path(file, asset)
+            if target in visiting:
+                raise CompileError("SEM007", asset_loc, f"circular dependency involving '{target.name}'")
+            check_sublayer_cycle(target)
+        visiting.remove(file)
+        visited.add(file)
+
+    for file in layers:
+        check_sublayer_cycle(file)
     return layers
 
 
 def check_reference_targets(layers, composer):
-    """모든 Reference의 대상 Prim을 확인한다(선택되지 않은 Variant 포함)."""
+    """모든 Reference의 순환 여부와 대상 Prim을 확인한다(선택되지 않은 Variant 포함)."""
     for file, layer in layers.items():
-        for meta in references(layer.prims):
-            composer.reference_source(file, meta)
+        for prim_path, asset, target_path, target_loc in references(layer.prims):
+            composer.validate_reference(file, prim_path, asset, target_path, target_loc)
 
 
 def check_resolved(stage):

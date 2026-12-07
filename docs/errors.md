@@ -12,12 +12,12 @@ filename:line:column: error[SEM002]: value does not match type 'double' for 'rad
 | LEX002 | Empty or comment-only source | `lexer/zero_bytes.usda` |
 | PAR001 | Token sequence does not match grammar, unexpected EOF or invalid numeric literal | `parser/error.usda`, `parser/recovery.usda` |
 | SEM001 | Unsupported attribute type | `semantic/unsupported_type.usda` |
-| SEM002 | Attribute value does not match type or exceeds its numeric range | `semantic/wrong_type.usda` |
+| SEM002 | Attribute value does not match type, exceeds its numeric range, or property types/kinds conflict across opinions | `semantic/wrong_type.usda` |
 | SEM003 | Duplicate prim name in one authored scope | `semantic/duplicate_prim.usda` |
 | SEM004 | Duplicate property name in one authored scope | `semantic/duplicate_property.usda` |
 | SEM005 | Input/dependency file cannot be read | `semantic/missing_file.usda` |
-| SEM006 | Referenced prim does not exist as a defined source prim | `semantic/missing_reference.usda` |
-| SEM007 | Circular file dependency | `semantic/cycle.usda` |
+| SEM006 | Referenced prim does not exist as a defined source prim (or target omitted without `defaultPrim`) | `semantic/missing_reference.usda` |
+| SEM007 | Circular sublayer dependency or overlapping prim-level reference dependency | `semantic/cycle.usda` |
 | SEM008 | Unknown variant set or invalid selection field | `semantic/unknown_set.usda` |
 | SEM009 | Selected choice does not exist | `semantic/unknown_variant.usda` |
 | SEM010 | Relationship target absent from composed stage | `semantic/bad_relationship.usda` |
