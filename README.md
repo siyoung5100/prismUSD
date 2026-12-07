@@ -33,7 +33,7 @@ The lexer prints token kind, original text (JSON-escaped), and 1-based line:colu
 python tests/run_tests.py
 ```
 
-The suite checks exact token information, AST nesting, all documented input error codes, multiple syntax diagnostics, output/exit codes, composition precedence, reference remapping, generated cases and flattening round trips. It uses only Python's standard library for tests.
+The suite (`tests/test_compiler.py` and `tests/test_edge_cases.py`) checks exact token information, AST nesting, all documented input error codes, multiple syntax diagnostics, output/exit codes, composition precedence, cross-opinion type consistency, cross-layer/reference variant selection, standard layer metadata, prim-level cycle detection, reference remapping, PPT Example B, generated cases and flattening round trips. It uses only Python's standard library for tests.
 
 ## Source map
 
