@@ -2,7 +2,7 @@
 
 Latest verified environment: Windows, Python 3.14.5, Lark 1.3.1.
 
-Across `tests/test_compiler.py` (31 methods) and `tests/test_edge_cases.py` (14 methods), **45 unittest test methods** ran: **44 passed, 1 skipped** (`test_official_run_sh`, which requires Bash on non-Windows platforms and is covered on Linux). Previous baseline on Linux (Python 3.13.5, Lark 1.3.1): all 26 original test methods passed (`63.904 seconds`).
+Across `tests/test_compiler.py` (31 methods) and `tests/test_edge_cases.py` (14 methods), **45 unittest test methods** ran: **44 passed, 1 skipped** (`test_official_run_sh`, skipped by `unittest` on Windows because `os.name == "nt"`; `run.sh` itself was verified directly under Git Bash for `ir` and `codegen`). Previous baseline on Linux (Python 3.13.5, Lark 1.3.1): all 26 original test methods passed (`63.904 seconds`).
 
 | Area                                                                 | Result |
 | -------------------------------------------------------------------- | ------ |
