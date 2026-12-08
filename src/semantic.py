@@ -111,12 +111,23 @@ def check_prim(prim):
             used.add(name)
 
 
+def check_metadata_value(value, loc, kind):
+    if isinstance(value, (tuple, list)):
+        for item in value:
+            check_metadata_value(item, loc, kind)
+    elif type(value) in (int, float) and not numeric(value, DOUBLE_MAX):
+        raise CompileError("SEM002", loc, f"non-finite numeric value in layer metadata '{kind}'")
+
+
 def check_layer(layer):
     seen = set()
     for entry in layer.metadata:
         if entry.kind in seen:
             raise CompileError("SEM012", entry.loc, f"duplicate layer metadata '{entry.kind}'")
         seen.add(entry.kind)
+        if entry.kind == "subLayers":
+            continue
+        check_metadata_value(entry.value, entry.loc, entry.kind)
         if entry.kind == "defaultPrim":
             if not isinstance(entry.value, str):
                 raise CompileError("SEM002", entry.loc, "defaultPrim must be a string")
